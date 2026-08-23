@@ -23,7 +23,19 @@ public sealed record SonarrEpisodeFile(
     [property: JsonPropertyName("relativePath")] string? RelativePath,
     [property: JsonPropertyName("path")] string? Path,
     [property: JsonPropertyName("size")] long Size,
-    [property: JsonPropertyName("quality")] SonarrQualityWrapper? Quality);
+    [property: JsonPropertyName("quality")] SonarrQualityWrapper? Quality,
+    [property: JsonPropertyName("mediaInfo")] SonarrMediaInfo? MediaInfo = null);
+
+/// <summary>Media info attached to an episode file — codec, bitrate, resolution, etc. Absent on some older imports.</summary>
+public sealed record SonarrMediaInfo(
+    [property: JsonPropertyName("videoCodec")] string? VideoCodec,
+    [property: JsonPropertyName("videoBitrate")] long? VideoBitrate,
+    [property: JsonPropertyName("videoFps")] double? VideoFps,
+    [property: JsonPropertyName("resolution")] string? Resolution,
+    [property: JsonPropertyName("audioCodec")] string? AudioCodec,
+    [property: JsonPropertyName("audioChannels")] double? AudioChannels,
+    [property: JsonPropertyName("audioLanguages")] string? AudioLanguages,
+    [property: JsonPropertyName("runTime")] string? RunTime);
 
 /// <summary>Quality wrapper (contains nested quality object).</summary>
 public sealed record SonarrQualityWrapper(
@@ -327,6 +339,17 @@ public sealed record RootFolderInfo(
     [property: JsonPropertyName("unmappedFolderCount")] int UnmappedFolderCount,
     [property: JsonPropertyName("accessible")] bool Accessible);
 
+/// <summary>Result of a sonarr_delete_root_folder call, dry run or actual deletion.</summary>
+public sealed record DeleteRootFolderResult(
+    [property: JsonPropertyName("dryRun")] bool DryRun,
+    [property: JsonPropertyName("found")] bool Found,
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("path")] string? Path,
+    [property: JsonPropertyName("accessible")] bool? Accessible,
+    [property: JsonPropertyName("deleted")] bool Deleted,
+    [property: JsonPropertyName("error")] string? Error,
+    [property: JsonPropertyName("message")] string? Message);
+
 /// <summary>Single unmapped folder entry returned to MCP clients.</summary>
 public sealed record UnmappedFolderInfo(
     [property: JsonPropertyName("name")] string Name,
@@ -403,7 +426,7 @@ public sealed record MonitorEpisodesResult(
     [property: JsonPropertyName("success")] bool Success,
     [property: JsonPropertyName("error")] string? Error);
 
-/// <summary>Flattened episode file summary returned to MCP clients.</summary>
+/// <summary>Flattened episode file summary returned to MCP clients (no media info; smaller payload).</summary>
 public sealed record EpisodeFileInfo(
     [property: JsonPropertyName("id")] int Id,
     [property: JsonPropertyName("seriesId")] int SeriesId,
@@ -413,10 +436,56 @@ public sealed record EpisodeFileInfo(
     [property: JsonPropertyName("size")] long Size,
     [property: JsonPropertyName("quality")] string? Quality);
 
-/// <summary>Result for one entry in a sonarr_multi_get_episode_files response array.</summary>
+/// <summary>
+/// Flattened episode file summary with media info fields. The media fields are always present in
+/// the serialized JSON, even when null (e.g. older imports with no mediaInfo on the source file) —
+/// callers should not have to distinguish "field omitted" from "field unknown".
+/// </summary>
+public sealed record EpisodeFileInfoDetailed(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("seriesId")] int SeriesId,
+    [property: JsonPropertyName("seasonNumber")] int SeasonNumber,
+    [property: JsonPropertyName("relativePath")] string? RelativePath,
+    [property: JsonPropertyName("path")] string? Path,
+    [property: JsonPropertyName("size")] long Size,
+    [property: JsonPropertyName("quality")] string? Quality,
+    [property: JsonPropertyName("videoCodec"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? VideoCodec,
+    [property: JsonPropertyName("videoBitrate"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? VideoBitrate,
+    [property: JsonPropertyName("videoFps"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] double? VideoFps,
+    [property: JsonPropertyName("resolution"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Resolution,
+    [property: JsonPropertyName("audioCodec"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? AudioCodec,
+    [property: JsonPropertyName("audioChannels"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] double? AudioChannels,
+    [property: JsonPropertyName("audioLanguages"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? AudioLanguages,
+    [property: JsonPropertyName("runTime"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? RunTime);
+
+/// <summary>Result for one entry in a sonarr_multi_get_episode_files response array (includeMediaInfo=false).</summary>
 public sealed record MultiGetEpisodeFilesResult(
     [property: JsonPropertyName("seriesId")] int SeriesId,
     [property: JsonPropertyName("files")] List<EpisodeFileInfo>? Files,
+    [property: JsonPropertyName("error")] string? Error);
+
+/// <summary>Result for one entry in a sonarr_multi_get_episode_files response array (includeMediaInfo=true).</summary>
+public sealed record MultiGetEpisodeFilesDetailedResult(
+    [property: JsonPropertyName("seriesId")] int SeriesId,
+    [property: JsonPropertyName("files")] List<EpisodeFileInfoDetailed>? Files,
+    [property: JsonPropertyName("error")] string? Error);
+
+/// <summary>Per-season file aggregate returned by sonarr_multi_get_episode_files when summarize=true.</summary>
+public sealed record SeasonFileSummary(
+    [property: JsonPropertyName("seasonNumber")] int SeasonNumber,
+    [property: JsonPropertyName("fileCount")] int FileCount,
+    [property: JsonPropertyName("totalBytes")] long TotalBytes,
+    [property: JsonPropertyName("avgBitrateMbps")] double? AvgBitrateMbps,
+    [property: JsonPropertyName("codecs")] Dictionary<string, int> Codecs,
+    [property: JsonPropertyName("qualities")] Dictionary<string, int> Qualities,
+    [property: JsonPropertyName("orphanCount")] int OrphanCount,
+    [property: JsonPropertyName("bitrateSource")] string? BitrateSource);
+
+/// <summary>Per-series entry returned by sonarr_multi_get_episode_files when summarize=true.</summary>
+public sealed record SeriesFileSummary(
+    [property: JsonPropertyName("seriesId")] int SeriesId,
+    [property: JsonPropertyName("seriesTitle")] string? SeriesTitle,
+    [property: JsonPropertyName("seasons")] List<SeasonFileSummary> Seasons,
     [property: JsonPropertyName("error")] string? Error);
 
 /// <summary>An episode file resolved as a delete candidate (dry run or post-deletion report).</summary>
@@ -434,7 +503,39 @@ public sealed record DeleteEpisodeFileResult(
     [property: JsonPropertyName("wouldDelete")] List<EpisodeFileDeleteInfo>? WouldDelete,
     [property: JsonPropertyName("deletedIds")] List<int>? DeletedIds,
     [property: JsonPropertyName("notFound")] List<int> NotFound,
-    [property: JsonPropertyName("totalBytes")] long TotalBytes,
+    [property: JsonPropertyName("totalBytes")] long? TotalBytes,
+    [property: JsonPropertyName("deletedBytes")] long? DeletedBytes,
+    [property: JsonPropertyName("failed")] List<int>? Failed,
     [property: JsonPropertyName("rescannedSeriesIds")] List<int>? RescannedSeriesIds,
     [property: JsonPropertyName("error")] string? Error,
     [property: JsonPropertyName("message")] string? Message);
+
+// ── Orphan episode file detection ────────────────────────────────────────────
+
+/// <summary>Minimal info about the file actually linked to the same episode as an orphan.</summary>
+public sealed record LinkedFileInfo(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("relativePath")] string? RelativePath,
+    [property: JsonPropertyName("size")] long Size,
+    [property: JsonPropertyName("quality")] string? Quality);
+
+/// <summary>An episode file not referenced by any episode's episodeFileId — i.e. an orphan/duplicate on disk.</summary>
+public sealed record OrphanEpisodeFileInfo(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("seriesId")] int SeriesId,
+    [property: JsonPropertyName("seriesTitle")] string? SeriesTitle,
+    [property: JsonPropertyName("seasonNumber")] int SeasonNumber,
+    [property: JsonPropertyName("relativePath")] string? RelativePath,
+    [property: JsonPropertyName("size")] long Size,
+    [property: JsonPropertyName("quality")] string? Quality,
+    [property: JsonPropertyName("videoCodec")] string? VideoCodec,
+    [property: JsonPropertyName("videoBitrate")] long? VideoBitrate,
+    [property: JsonPropertyName("linkedFileForSameEpisode"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] LinkedFileInfo? LinkedFileForSameEpisode);
+
+/// <summary>Result of sonarr_get_orphan_episode_files.</summary>
+public sealed record OrphanEpisodeFilesResult(
+    [property: JsonPropertyName("seriesScanned")] int SeriesScanned,
+    [property: JsonPropertyName("totalFiles")] int TotalFiles,
+    [property: JsonPropertyName("orphanCount")] int OrphanCount,
+    [property: JsonPropertyName("orphanBytes")] long OrphanBytes,
+    [property: JsonPropertyName("orphans")] List<OrphanEpisodeFileInfo> Orphans);

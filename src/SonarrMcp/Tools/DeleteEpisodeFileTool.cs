@@ -43,7 +43,7 @@ public sealed class DeleteEpisodeFileTool(ISonarrClient sonarr)
             return ToolHelpers.ErrorJson("sonarr_delete_episode_file", "episodeFileIdsJson must contain at least one episode file ID.");
 
         if (ids.Count > 200)
-            return ToolHelpers.ErrorJson("sonarr_delete_episode_file", "Too many episode file IDs: max 200 per call.");
+            return ToolHelpers.ErrorJson("sonarr_delete_episode_file", $"Too many episode file IDs: max 200 per call, got {ids.Count}.");
 
         var (resolved, notFound) = await ResolveFilesAsync(ids, cancellationToken);
 
@@ -56,6 +56,8 @@ public sealed class DeleteEpisodeFileTool(ISonarrClient sonarr)
                 DeletedIds: null,
                 NotFound: notFound,
                 TotalBytes: resolved.Sum(f => f.Size),
+                DeletedBytes: null,
+                Failed: null,
                 RescannedSeriesIds: null,
                 Error: null,
                 Message: "Dry run: no files deleted. Call again with confirm=true to proceed."));
@@ -65,7 +67,7 @@ public sealed class DeleteEpisodeFileTool(ISonarrClient sonarr)
         {
             return ToolHelpers.ToJson(new DeleteEpisodeFileResult(
                 DryRun: false, WouldDelete: null, DeletedIds: [], NotFound: notFound,
-                TotalBytes: 0, RescannedSeriesIds: null, Error: null,
+                TotalBytes: null, DeletedBytes: 0, Failed: null, RescannedSeriesIds: null, Error: null,
                 Message: "No matching episode files found; nothing to delete."));
         }
 
@@ -74,7 +76,8 @@ public sealed class DeleteEpisodeFileTool(ISonarrClient sonarr)
         {
             return ToolHelpers.ToJson(new DeleteEpisodeFileResult(
                 DryRun: false, WouldDelete: null, DeletedIds: [], NotFound: notFound,
-                TotalBytes: 0, RescannedSeriesIds: null, Error: deleteResult.Error, Message: null));
+                TotalBytes: null, DeletedBytes: 0, Failed: resolved.Select(f => f.Id).ToList(),
+                RescannedSeriesIds: null, Error: deleteResult.Error, Message: null));
         }
 
         List<int>? rescanned = null;
@@ -89,7 +92,9 @@ public sealed class DeleteEpisodeFileTool(ISonarrClient sonarr)
             WouldDelete: null,
             DeletedIds: resolved.Select(f => f.Id).ToList(),
             NotFound: notFound,
-            TotalBytes: resolved.Sum(f => f.Size),
+            TotalBytes: null,
+            DeletedBytes: resolved.Sum(f => f.Size),
+            Failed: null,
             RescannedSeriesIds: rescanned,
             Error: null,
             Message: null));

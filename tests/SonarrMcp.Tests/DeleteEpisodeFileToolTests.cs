@@ -112,4 +112,66 @@ public sealed class DeleteEpisodeFileToolTests
         Assert.Contains("\"deletedIds\":[9141]", result);
         await client.DidNotReceive().SendCommandAsync(Arg.Any<string>(), Arg.Any<System.Text.Json.JsonElement?>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task DeleteEpisodeFileAsync_DryRun_ReportsTotalBytesNotDeletedBytes()
+    {
+        var client = Substitute.For<ISonarrClient>();
+        client.GetEpisodeFileAsync(9141, Arg.Any<CancellationToken>())
+            .Returns(Result<SonarrEpisodeFile>.Ok(new SonarrEpisodeFile(9141, 1, 1, "S01E01.mkv", "/tv/S01E01.mkv", 12345, null)));
+        var tool = new DeleteEpisodeFileTool(client);
+
+        var result = await tool.DeleteEpisodeFileAsync(episodeFileIdsJson: "[9141]");
+
+        Assert.Contains("\"totalBytes\":12345", result);
+        Assert.DoesNotContain("deletedBytes", result);
+    }
+
+    [Fact]
+    public async Task DeleteEpisodeFileAsync_ConfirmTrue_ReportsDeletedBytesNotTotalBytes()
+    {
+        var client = Substitute.For<ISonarrClient>();
+        client.GetEpisodeFileAsync(9141, Arg.Any<CancellationToken>())
+            .Returns(Result<SonarrEpisodeFile>.Ok(new SonarrEpisodeFile(9141, 1, 1, "S01E01.mkv", "/tv/S01E01.mkv", 12345, null)));
+        client.DeleteEpisodeFilesAsync(Arg.Any<IEnumerable<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Ok(true));
+        var tool = new DeleteEpisodeFileTool(client);
+
+        var result = await tool.DeleteEpisodeFileAsync(episodeFileIdsJson: "[9141]", confirm: true, rescanAfter: false);
+
+        Assert.Contains("\"deletedBytes\":12345", result);
+        Assert.DoesNotContain("totalBytes", result);
+    }
+
+    [Fact]
+    public async Task DeleteEpisodeFileAsync_ConfirmTrueOnNonexistentId_ReturnsNotFoundWithoutThrowing()
+    {
+        var client = Substitute.For<ISonarrClient>();
+        client.GetEpisodeFileAsync(999, Arg.Any<CancellationToken>())
+            .Returns(Result<SonarrEpisodeFile>.Fail("not found"));
+        var tool = new DeleteEpisodeFileTool(client);
+
+        var result = await tool.DeleteEpisodeFileAsync(episodeFileIdsJson: "[999]", confirm: true);
+
+        Assert.Contains("\"notFound\":[999]", result);
+        Assert.Contains("\"deletedIds\":[]", result);
+        await client.DidNotReceive().DeleteEpisodeFilesAsync(Arg.Any<IEnumerable<int>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeleteEpisodeFileAsync_BulkDeleteFails_ReportsFailedIds()
+    {
+        var client = Substitute.For<ISonarrClient>();
+        client.GetEpisodeFileAsync(9141, Arg.Any<CancellationToken>())
+            .Returns(Result<SonarrEpisodeFile>.Ok(new SonarrEpisodeFile(9141, 1, 1, "S01E01.mkv", "/tv/S01E01.mkv", 12345, null)));
+        client.DeleteEpisodeFilesAsync(Arg.Any<IEnumerable<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Result<bool>.Fail("Sonarr API error 500: boom"));
+        var tool = new DeleteEpisodeFileTool(client);
+
+        var result = await tool.DeleteEpisodeFileAsync(episodeFileIdsJson: "[9141]", confirm: true);
+
+        Assert.Contains("\"failed\":[9141]", result);
+        Assert.Contains("\"deletedIds\":[]", result);
+        await client.DidNotReceive().SendCommandAsync(Arg.Any<string>(), Arg.Any<System.Text.Json.JsonElement?>(), Arg.Any<CancellationToken>());
+    }
 }

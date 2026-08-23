@@ -232,7 +232,26 @@ Bulk monitor or unmonitor a set of episodes.
 ---
 
 ### `sonarr_get_episode_files` / `sonarr_multi_get_episode_files`
-List episode files on disk for a series, including path, size, and quality — or for many series in parallel (e.g. a library-wide duplicate-file audit).
+List episode files on disk for a series, including path, size, quality, and (by default) flattened media info — video codec, bitrate, fps, resolution, audio codec/channels/languages, run time. Media info fields are always present in the JSON, even as `null`, when `includeMediaInfo=true` (older imports may not have it) — set `includeMediaInfo=false` to drop them and shrink the payload.
+
+`sonarr_multi_get_episode_files` does the same for many series in parallel (e.g. a library-wide duplicate-file audit). Add `summarize=true` to get a compact per-season aggregate — file count, total bytes, average bitrate, codec/quality breakdown, orphan count — instead of the full file list, which is the only way to audit a whole library in one call without an enormous payload.
+
+| Parameter (multi) | Type | Default | Description |
+|---|---|---|---|
+| `seriesIdsJson` | string | required | JSON array of series IDs (max 100) |
+| `includeMediaInfo` | bool | `true` | Include flattened media info per file (ignored when `summarize=true`) |
+| `summarize` | bool | `false` | Return a per-season aggregate instead of the file list |
+
+---
+
+### `sonarr_get_orphan_episode_files`
+Find episode files on disk not referenced by any episode's `episodeFileId` — a deterministic way to locate duplicate/orphaned files that doesn't depend on parsing filenames (Sonarr renames on import strip most release-group tokens, which breaks name-based heuristics). Every episode points to exactly one file; if two files exist for the same episode, the unreferenced one is exactly what this tool finds.
+
+When it can be determined from the orphan's filename (`SxxEyy`), the response also names the file actually linked to that same episode (`linkedFileForSameEpisode`); it's `null`, never guessed, when the association can't be determined.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `seriesIdsJson` | string? | `null` | JSON array of series IDs to scan; omit/`null` to scan the whole library |
 
 ---
 
@@ -269,11 +288,12 @@ List configured root folders, or scan one for subdirectories not yet in the libr
 ---
 
 ### `sonarr_delete_root_folder`
-Remove a configured root folder from Sonarr. Only removes the mapping; does not delete anything on disk.
+Remove a configured root folder from Sonarr. Only removes the mapping; does not delete anything on disk. Defaults to a dry run (`confirm=false`) that reports the folder it would remove.
 
-| Parameter | Type | Description |
-|---|---|---|
-| `rootFolderId` | int | Sonarr root folder ID |
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `rootFolderId` | int | required | Sonarr root folder ID |
+| `confirm` | bool | `false` | Must be `true` to actually remove it |
 
 ---
 

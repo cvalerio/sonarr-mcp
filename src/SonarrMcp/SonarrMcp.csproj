@@ -29,4 +29,8 @@
     </None>
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SonarrMcp.Tests" />
+  </ItemGroup>
+
 </Project>
