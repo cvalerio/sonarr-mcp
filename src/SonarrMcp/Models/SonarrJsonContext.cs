@@ -75,6 +75,11 @@ namespace SonarrMcp.Models;
 [JsonSerializable(typeof(MonitorEpisodesResult))]
 [JsonSerializable(typeof(EpisodeFileInfo))]
 [JsonSerializable(typeof(List<EpisodeFileInfo>))]
+[JsonSerializable(typeof(MultiGetEpisodeFilesResult))]
+[JsonSerializable(typeof(List<MultiGetEpisodeFilesResult>))]
+[JsonSerializable(typeof(EpisodeFileDeleteInfo))]
+[JsonSerializable(typeof(List<EpisodeFileDeleteInfo>))]
+[JsonSerializable(typeof(DeleteEpisodeFileResult))]
 [JsonSourceGenerationOptions(
     PropertyNameCaseInsensitive = true,
     WriteIndented = false,

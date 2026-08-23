@@ -412,3 +412,29 @@ public sealed record EpisodeFileInfo(
     [property: JsonPropertyName("path")] string? Path,
     [property: JsonPropertyName("size")] long Size,
     [property: JsonPropertyName("quality")] string? Quality);
+
+/// <summary>Result for one entry in a sonarr_multi_get_episode_files response array.</summary>
+public sealed record MultiGetEpisodeFilesResult(
+    [property: JsonPropertyName("seriesId")] int SeriesId,
+    [property: JsonPropertyName("files")] List<EpisodeFileInfo>? Files,
+    [property: JsonPropertyName("error")] string? Error);
+
+/// <summary>An episode file resolved as a delete candidate (dry run or post-deletion report).</summary>
+public sealed record EpisodeFileDeleteInfo(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("seriesId")] int SeriesId,
+    [property: JsonPropertyName("seasonNumber")] int SeasonNumber,
+    [property: JsonPropertyName("relativePath")] string? RelativePath,
+    [property: JsonPropertyName("size")] long Size,
+    [property: JsonPropertyName("quality")] string? Quality);
+
+/// <summary>Result of a sonarr_delete_episode_file call, dry run or actual deletion.</summary>
+public sealed record DeleteEpisodeFileResult(
+    [property: JsonPropertyName("dryRun")] bool DryRun,
+    [property: JsonPropertyName("wouldDelete")] List<EpisodeFileDeleteInfo>? WouldDelete,
+    [property: JsonPropertyName("deletedIds")] List<int>? DeletedIds,
+    [property: JsonPropertyName("notFound")] List<int> NotFound,
+    [property: JsonPropertyName("totalBytes")] long TotalBytes,
+    [property: JsonPropertyName("rescannedSeriesIds")] List<int>? RescannedSeriesIds,
+    [property: JsonPropertyName("error")] string? Error,
+    [property: JsonPropertyName("message")] string? Message);

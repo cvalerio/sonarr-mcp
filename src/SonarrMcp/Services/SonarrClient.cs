@@ -118,6 +118,31 @@ public sealed class SonarrClient : ISonarrClient
     public Task<Result<List<SonarrEpisodeFile>>> GetEpisodeFilesAsync(int seriesId, CancellationToken ct = default)
         => GetAsync<List<SonarrEpisodeFile>>($"/api/v3/episodefile?seriesId={seriesId}", ct);
 
+    /// <summary>Returns a single episode file by its Sonarr ID.</summary>
+    public Task<Result<SonarrEpisodeFile>> GetEpisodeFileAsync(int episodeFileId, CancellationToken ct = default)
+        => GetAsync<SonarrEpisodeFile>($"/api/v3/episodefile/{episodeFileId}", ct);
+
+    /// <summary>Deletes one or more episode files from disk via DELETE /episodefile/bulk.</summary>
+    public async Task<Result<bool>> DeleteEpisodeFilesAsync(IEnumerable<int> episodeFileIds, CancellationToken ct = default)
+    {
+        const string path = "/api/v3/episodefile/bulk";
+        try
+        {
+            var body = new { episodeFileIds = episodeFileIds.ToList() };
+            var json = JsonSerializer.Serialize(body);
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var request = new HttpRequestMessage(HttpMethod.Delete, path) { Content = content };
+            var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode) return Result<bool>.Ok(true);
+            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return Result<bool>.Fail(FormatHttpError(response.StatusCode, errorBody, path));
+        }
+        catch (Exception ex)
+        {
+            return HandleException<bool>(ex, path);
+        }
+    }
+
     // ── Queue ─────────────────────────────────────────────────────────────────
 
     /// <summary>Returns the current download queue.</summary>
@@ -149,6 +174,10 @@ public sealed class SonarrClient : ISonarrClient
             return HandleException<SonarrRootFolder>(ex, path);
         }
     }
+
+    /// <summary>Removes a configured root folder mapping. Does not touch files on disk.</summary>
+    public Task<Result<bool>> DeleteRootFolderAsync(int rootFolderId, CancellationToken ct = default)
+        => DeleteAsync($"/api/v3/rootfolder/{rootFolderId}", ct);
 
     // ── Library import ────────────────────────────────────────────────────────
 

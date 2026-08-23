@@ -95,6 +95,70 @@ public sealed class SonarrClientTests
         Assert.Equal(totalRecords, result.Value![^1].Id);
     }
 
+    [Fact]
+    public async Task GetEpisodeFileAsync_SuccessfulResponse_DeserializesAgainstSonarrJsonContext()
+    {
+        const string json = """
+            { "id": 9141, "seriesId": 1, "seasonNumber": 1, "relativePath": "S01E01.mkv", "size": 12345 }
+            """;
+
+        var handler = FakeHttpMessageHandler.RespondingWith(HttpStatusCode.OK, json);
+        var client = CreateClient(handler, out _);
+
+        var result = await client.GetEpisodeFileAsync(9141);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(9141, result.Value!.Id);
+        Assert.Equal(12345, result.Value.Size);
+    }
+
+    [Fact]
+    public async Task GetEpisodeFileAsync_NotFound_MapsToNotFoundMessage()
+    {
+        var handler = FakeHttpMessageHandler.RespondingWith(HttpStatusCode.NotFound, "");
+        var client = CreateClient(handler, out _);
+
+        var result = await client.GetEpisodeFileAsync(999);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("not found in Sonarr", result.Error);
+    }
+
+    [Fact]
+    public async Task DeleteEpisodeFilesAsync_SuccessfulResponse_ReturnsOk()
+    {
+        var handler = FakeHttpMessageHandler.RespondingWith(HttpStatusCode.OK, "");
+        var client = CreateClient(handler, out _);
+
+        var result = await client.DeleteEpisodeFilesAsync([9141, 9142]);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value);
+    }
+
+    [Fact]
+    public async Task DeleteEpisodeFilesAsync_ErrorResponse_ReturnsFailure()
+    {
+        var handler = FakeHttpMessageHandler.RespondingWith(HttpStatusCode.InternalServerError, "boom");
+        var client = CreateClient(handler, out _);
+
+        var result = await client.DeleteEpisodeFilesAsync([9141]);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("boom", result.Error);
+    }
+
+    [Fact]
+    public async Task DeleteRootFolderAsync_SuccessfulResponse_ReturnsOk()
+    {
+        var handler = FakeHttpMessageHandler.RespondingWith(HttpStatusCode.OK, "");
+        var client = CreateClient(handler, out _);
+
+        var result = await client.DeleteRootFolderAsync(1);
+
+        Assert.True(result.IsSuccess);
+    }
+
     private static string BuildCutoffPage(int page, int count, int totalRecords, int idStart)
     {
         var records = Enumerable.Range(idStart, count)

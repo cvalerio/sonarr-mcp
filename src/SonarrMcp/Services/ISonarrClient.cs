@@ -55,6 +55,12 @@ public interface ISonarrClient
     /// <summary>Returns episode files on disk for a series.</summary>
     Task<Result<List<SonarrEpisodeFile>>> GetEpisodeFilesAsync(int seriesId, CancellationToken ct = default);
 
+    /// <summary>Returns a single episode file by its Sonarr ID.</summary>
+    Task<Result<SonarrEpisodeFile>> GetEpisodeFileAsync(int episodeFileId, CancellationToken ct = default);
+
+    /// <summary>Deletes one or more episode files from disk via DELETE /episodefile/bulk.</summary>
+    Task<Result<bool>> DeleteEpisodeFilesAsync(IEnumerable<int> episodeFileIds, CancellationToken ct = default);
+
     // ── Queue ─────────────────────────────────────────────────────────────────
 
     /// <summary>Returns the current download queue.</summary>
@@ -70,6 +76,9 @@ public interface ISonarrClient
 
     /// <summary>Returns a single root folder with its full unmapped-folder scan. Uses a 5-minute timeout.</summary>
     Task<Result<SonarrRootFolder>> GetRootFolderAsync(int rootFolderId, CancellationToken ct = default);
+
+    /// <summary>Removes a configured root folder mapping. Does not touch files on disk.</summary>
+    Task<Result<bool>> DeleteRootFolderAsync(int rootFolderId, CancellationToken ct = default);
 
     // ── Library import ────────────────────────────────────────────────────────
 

@@ -231,8 +231,19 @@ Bulk monitor or unmonitor a set of episodes.
 
 ---
 
-### `sonarr_get_episode_files`
-List episode files on disk for a series, including path, size, and quality.
+### `sonarr_get_episode_files` / `sonarr_multi_get_episode_files`
+List episode files on disk for a series, including path, size, and quality — or for many series in parallel (e.g. a library-wide duplicate-file audit).
+
+---
+
+### `sonarr_delete_episode_file`
+Delete one or more episode files from disk. **Destructive and irreversible.** Defaults to a dry run (`confirm=false`) that resolves and reports what would be deleted; call again with `confirm=true` to actually delete. Rescans touched series afterward by default.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `episodeFileIdsJson` | string | required | JSON array of episode file IDs (max 200) |
+| `confirm` | bool | `false` | Must be `true` to actually delete |
+| `rescanAfter` | bool | `true` | Queue `RescanSeries` for each touched series |
 
 ---
 
@@ -254,6 +265,15 @@ No parameters.
 
 ### `sonarr_get_root_folders` / `sonarr_get_unmapped_folders`
 List configured root folders, or scan one for subdirectories not yet in the library (first step of the Library Import flow).
+
+---
+
+### `sonarr_delete_root_folder`
+Remove a configured root folder from Sonarr. Only removes the mapping; does not delete anything on disk.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `rootFolderId` | int | Sonarr root folder ID |
 
 ---
 
