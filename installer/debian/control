@@ -1,0 +1,11 @@
+Package: sonarrmcp
+Version: VERSION
+Architecture: ARCH
+Maintainer: cvalerio
+Description: Sonarr MCP Server
+ An MCP (Model Context Protocol) server for Sonarr v3 that exposes
+ TV series, season, and episode management functionality as MCP
+ tools for Claude and other MCP clients.
+Homepage: https://github.com/cvalerio/sonarr-mcp
+Section: utils
+Priority: optional

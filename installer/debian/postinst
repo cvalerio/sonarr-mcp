@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+
+echo ""
+echo "SonarrMcp has been installed to /usr/local/bin/SonarrMcp"
+echo ""
+echo "Configure your Sonarr connection via environment variables:"
+echo ""
+echo "  SONARR__URL=http://your-sonarr:8989"
+echo "  SONARR__APIKEY=your-api-key"
+echo ""
+echo "Set these in your MCP client configuration, for example in"
+echo "Claude Desktop's claude_desktop_config.json under \"env\"."
+echo ""

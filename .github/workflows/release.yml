@@ -1,0 +1,146 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+          - rid: linux-x64
+            os: ubuntu-latest
+            deb_arch: amd64
+          - rid: linux-arm64
+            os: ubuntu-latest
+            deb_arch: arm64
+          - rid: osx-arm64
+            os: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish
+        run: >
+          dotnet publish src/SonarrMcp/SonarrMcp.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          -p:PublishRelease=true
+          -o ./publish
+
+      - name: Zip (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: Compress-Archive -Path ./publish/* -DestinationPath SonarrMcp-${{ matrix.rid }}.zip
+
+      - name: Build Windows installer
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
+            /DAppVersion="$version" `
+            /DSourceDir="${{ github.workspace }}\publish" `
+            installer\windows.iss
+
+      - name: Zip (Unix)
+        if: matrix.os != 'windows-latest'
+        run: zip -j SonarrMcp-${{ matrix.rid }}.zip ./publish/*
+
+      - name: Build Debian package
+        if: startsWith(matrix.rid, 'linux-')
+        run: |
+          version="${{ github.ref_name }}"
+          version="${version#v}"
+          mkdir -p deb-pkg/DEBIAN deb-pkg/usr/local/bin
+          cp ./publish/SonarrMcp deb-pkg/usr/local/bin/
+          chmod +x deb-pkg/usr/local/bin/SonarrMcp
+          sed "s/VERSION/$version/; s/ARCH/${{ matrix.deb_arch }}/" installer/debian/control > deb-pkg/DEBIAN/control
+          cp installer/debian/postinst deb-pkg/DEBIAN/postinst
+          chmod 755 deb-pkg/DEBIAN/postinst
+          dpkg-deb --build deb-pkg SonarrMcp-${{ matrix.rid }}.deb
+
+      - name: Build macOS installer
+        if: matrix.os == 'macos-latest'
+        run: |
+          version="${{ github.ref_name }}"
+          version="${version#v}"
+          mkdir -p payload/usr/local/bin
+          cp ./publish/SonarrMcp payload/usr/local/bin/
+          chmod +x payload/usr/local/bin/SonarrMcp
+          pkgbuild \
+            --root payload \
+            --identifier com.github.cvalerio.sonarrmcp \
+            --version "$version" \
+            --scripts installer/macos/scripts \
+            --install-location / \
+            SonarrMcp-${{ matrix.rid }}.pkg
+
+      - name: Upload zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonarrMcp-${{ matrix.rid }}
+          path: SonarrMcp-${{ matrix.rid }}.zip
+          if-no-files-found: error
+
+      - name: Upload Windows installer artifact
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonarrMcp-win-x64-setup
+          path: installer/installer-out/SonarrMcp-win-x64-setup.exe
+          if-no-files-found: error
+
+      - name: Upload Debian package artifact
+        if: startsWith(matrix.rid, 'linux-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonarrMcp-${{ matrix.rid }}-deb
+          path: SonarrMcp-${{ matrix.rid }}.deb
+          if-no-files-found: error
+
+      - name: Upload macOS installer artifact
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonarrMcp-${{ matrix.rid }}-pkg
+          path: SonarrMcp-${{ matrix.rid }}.pkg
+          if-no-files-found: error
+
+  release:
+    name: Create Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/*.zip
+            artifacts/*.exe
+            artifacts/*.deb
+            artifacts/*.pkg
