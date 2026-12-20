@@ -19,18 +19,22 @@ internal sealed class CliHarness : IDisposable
 
     public string ConfigFile => Path.Combine(Root, "config.json");
 
+    /// <summary>Fake home directory used for skill installs (SONARR_CLI_HOME).</summary>
+    public string Home => Path.Combine(Root, "home");
+
     /// <summary>Extra environment variables for the next runs (e.g. SONARR__URL).</summary>
     public Dictionary<string, string?> Environment { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public record RunResult(int ExitCode, string Stdout, string Stderr);
 
     /// <summary>Runs with --url/--api-key supplied (use <paramref name="withConfig"/>=false to omit them).</summary>
-    public async Task<RunResult> RunAsync(string[] args, bool withConfig = true, string? stdin = null)
+    public async Task<RunResult> RunAsync(string[] args, bool withConfig = true, string? stdin = null, bool interactive = false)
     {
         var all = withConfig ? args.Concat(["--url", TestUrl, "--api-key", TestApiKey]).ToArray() : args;
         var env = new Dictionary<string, string?>(Environment, StringComparer.OrdinalIgnoreCase)
         {
-            [CliConfig.ConfigPathVariable] = ConfigFile
+            [CliConfig.ConfigPathVariable] = ConfigFile,
+            [SkillInstaller.HomeVariable] = Home
         };
         var stdout = new StringWriter();
         var stderr = new StringWriter();
@@ -38,7 +42,8 @@ internal sealed class CliHarness : IDisposable
             all, stdout, stderr,
             services => services.AddSingleton(Sonarr),
             stdin: new StringReader(stdin ?? ""),
-            environment: env);
+            environment: env,
+            interactive: interactive);
         return new RunResult(code, stdout.ToString(), stderr.ToString());
     }
 

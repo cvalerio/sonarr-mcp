@@ -14,6 +14,9 @@
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Publish output is just the binary: no XML doc files, neither ours nor SonarrMcp.Core's -->
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,6 +28,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SonarrMcp.Core\SonarrMcp.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The agent skill ships inside the binary for `sonarr-cli skill install` -->
+    <EmbeddedResource Include="..\..\skills\sonarr-cli\SKILL.md" LogicalName="sonarr-cli.SKILL.md" Link="skill\SKILL.md" />
   </ItemGroup>
 
   <ItemGroup>

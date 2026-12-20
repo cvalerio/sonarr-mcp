@@ -120,7 +120,7 @@ public class CliTests : IDisposable
         "delete", "seasons", "season-monitor", "episodes", "episode", "monitor-episodes", "cutoff-unmet",
         "wanted-missing", "episode-files", "episode-files-many", "orphan-files", "delete-episode-files", "queue",
         "quality-profiles", "create-quality-profile", "root-folders", "unmapped", "delete-root-folder", "import",
-        "command", "config"
+        "command", "config", "skill"
     ];
 
     [Theory]

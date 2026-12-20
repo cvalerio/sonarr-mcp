@@ -23,6 +23,8 @@ public static class CliApplication
     /// <param name="ct">Cancellation token (Ctrl+C in the real process).</param>
     /// <param name="stdin">Reader used for <c>-</c> JSON inputs (defaults to Console.In).</param>
     /// <param name="environment">Environment snapshot (defaults to the process environment).</param>
+    /// <param name="interactive">Whether commands may prompt on stderr and read the answer from stdin
+    /// (defaults to true only when stdin is the real console and not redirected).</param>
     public static async Task<int> RunAsync(
         string[] args,
         TextWriter stdout,
@@ -30,10 +32,12 @@ public static class CliApplication
         Action<IServiceCollection>? configureServices = null,
         CancellationToken ct = default,
         TextReader? stdin = null,
-        IReadOnlyDictionary<string, string?>? environment = null)
+        IReadOnlyDictionary<string, string?>? environment = null,
+        bool? interactive = null)
     {
         var runner = new Runner(stdout, stderr, stdin ?? Console.In, configureServices,
-            environment ?? CliConfig.ReadProcessEnvironment());
+            environment ?? CliConfig.ReadProcessEnvironment(),
+            interactive ?? (stdin is null && !Console.IsInputRedirected));
         var root = runner.BuildRootCommand();
         var invocation = new InvocationConfiguration { Output = stdout, Error = stderr, EnableDefaultExceptionHandler = false };
         try
@@ -78,7 +82,8 @@ public static class CliApplication
 
     private sealed class Runner(
         TextWriter stdout, TextWriter stderr, TextReader stdin,
-        Action<IServiceCollection>? configureServices, IReadOnlyDictionary<string, string?> env)
+        Action<IServiceCollection>? configureServices, IReadOnlyDictionary<string, string?> env,
+        bool interactive)
     {
         private static readonly JsonWriterOptions PrettyOptions = new()
         {
@@ -122,13 +127,20 @@ public static class CliApplication
             parent.Subcommands.Add(cmd);
         }
 
-        /// <summary>Registers a command that needs no Sonarr connection (config subcommands).</summary>
+        /// <summary>Registers a command that needs no Sonarr connection (config and skill subcommands).</summary>
         public void AddLocal(Command parent, Command cmd, Func<ParseResult, string> run)
         {
             var toolName = $"{parent.Name} {cmd.Name}";
             cmd.SetAction(pr =>
             {
                 try { return Emit(pr, run(pr)); }
+                catch (CliUsageException ex)
+                {
+                    // Usage problem found at run time: same contract as a parse error (stderr, empty stdout, 2).
+                    stderr.WriteLine(ex.Message);
+                    stderr.WriteLine("Use --help to see usage.");
+                    return 2;
+                }
                 catch (CliInputException ex) { return Emit(pr, ToolHelpers.ErrorJson(toolName, ex.Message)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
                 { return Emit(pr, ToolHelpers.ErrorJson(toolName, ex.Message)); }
@@ -140,6 +152,12 @@ public static class CliApplication
 
         /// <summary>Writer for progress messages and prompts (never stdout).</summary>
         public TextWriter Stderr => stderr;
+
+        /// <summary>Reader for interactive answers and <c>-</c> JSON inputs.</summary>
+        public TextReader Stdin => stdin;
+
+        /// <summary>Whether a command may prompt (stderr) and read the answer (stdin).</summary>
+        public bool Interactive => interactive;
 
         public (string File, IConfigurationRoot Config) BuildConfig(ParseResult pr)
         {
@@ -298,6 +316,7 @@ public static class CliApplication
             RegisterFiles(root, r);
             RegisterSystem(root, r);
             RegisterConfig(root, r);
+            RegisterSkill(root, r);
         }
 
         // ── Series ───────────────────────────────────────────────────────────
@@ -672,6 +691,74 @@ public static class CliApplication
                 var argsJson = argsOpt is null ? null : await r.ReadJsonAsync(argsOpt, ct);
                 return await Tool<CommandTool>(sp).SendCommandAsync(pr.GetValue(commandName)!, argsJson, ct);
             });
+        }
+
+        // ── Skill ────────────────────────────────────────────────────────────
+
+        private static void RegisterSkill(RootCommand root, Runner r)
+        {
+            var skill = new Command("skill",
+                "Install the sonarr-cli Agent Skill (SKILL.md, shipped inside this binary) for Claude Code, Cursor, Codex, GitHub Copilot, Gemini CLI or OpenCode. Does not need a Sonarr configuration.");
+            root.Subcommands.Add(skill);
+
+            Option<string[]> TargetOption() => new("--target", "-t")
+            {
+                Description = "Tool(s) to use: claude, cursor, codex, copilot, gemini, opencode or all. Repeatable or comma-separated. Without --target/--all the command asks interactively.",
+                AllowMultipleArgumentsPerToken = true
+            };
+            Option<bool> AllOption() => new("--all") { Description = "Use every supported tool (same as --target all)." };
+
+            List<SkillTarget> Choose(ParseResult pr, Option<string[]> target, Option<bool> all, string verb,
+                Func<SkillTarget, bool> isDefault)
+            {
+                var targets = SkillInstaller.GetTargets(r.Environment);
+                if (pr.GetValue(all)) return [.. targets];
+                var ids = pr.GetValue(target);
+                if (ids is { Length: > 0 }) return SkillInstaller.Resolve(targets, ids);
+                if (!r.Interactive)
+                    throw new CliUsageException(
+                        $"Not running in a terminal: choose with --target <{string.Join("|", targets.Select(t => t.Id))}> (comma-separated) or --all.");
+                return SkillInstaller.Prompt(targets, r.Stdin, r.Stderr, verb, [.. targets.Where(isDefault)]);
+            }
+
+            string Run(List<SkillTarget> chosen, Func<SkillTarget, string> action)
+            {
+                var results = new List<SkillTargetResult>();
+                foreach (var t in chosen)
+                {
+                    try { results.Add(new(t.Id, t.Name, t.SkillFile, action(t))); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    { results.Add(new(t.Id, t.Name, t.SkillFile, "failed", ex.Message)); }
+                }
+                var failed = results.Where(x => x.Status == "failed").Select(x => x.Target).ToList();
+                return JsonSerializer.Serialize(new SkillCommandResult(SkillInstaller.SkillName, results,
+                    failed.Count > 0 ? $"Failed for: {string.Join(", ", failed)}" : null), CliJsonContext.Default.SkillCommandResult);
+            }
+
+            var installTarget = TargetOption();
+            var installAll = AllOption();
+            var install = new Command("install",
+                "Write <skills dir>/sonarr-cli/SKILL.md for the chosen tools (overwrites an older copy). Asks which tools when run in a terminal without --target/--all. Example: skill install --target claude,cursor")
+            { installTarget, installAll };
+            r.AddLocal(skill, install, pr => Run(Choose(pr, installTarget, installAll, "Install", t => t.Detected), SkillInstaller.Install));
+
+            var uninstallTarget = TargetOption();
+            var uninstallAll = AllOption();
+            var uninstall = new Command("uninstall",
+                "Remove the sonarr-cli skill from the chosen tools. Asks which tools when run in a terminal without --target/--all.")
+            { uninstallTarget, uninstallAll };
+            r.AddLocal(skill, uninstall, pr => Run(Choose(pr, uninstallTarget, uninstallAll, "Uninstall", t => File.Exists(t.SkillFile)), SkillInstaller.Uninstall));
+
+            r.AddLocal(skill, new Command("list",
+                "List the supported tools with their skills directory, whether the tool is detected on this machine and whether the skill is installed and up to date."),
+                pr => JsonSerializer.Serialize(new SkillListResult(SkillInstaller.SkillName,
+                    [.. SkillInstaller.GetTargets(r.Environment).Select(t => new SkillTargetInfo(
+                        t.Id, t.Name, t.SkillsDir, t.Detected, File.Exists(t.SkillFile), SkillInstaller.IsUpToDate(t)))]),
+                    CliJsonContext.Default.SkillListResult));
+
+            r.AddLocal(skill, new Command("show", "Print the SKILL.md shipped with this binary as JSON {\"skill\", \"content\"}."),
+                pr => JsonSerializer.Serialize(new SkillContentInfo(SkillInstaller.SkillName, SkillInstaller.SkillContent),
+                    CliJsonContext.Default.SkillContentInfo));
         }
 
         // ── Config ───────────────────────────────────────────────────────────
