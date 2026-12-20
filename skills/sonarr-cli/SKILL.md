@@ -71,6 +71,7 @@ Configuration precedence: `--url/--api-key/--timeout-ms` flags > env vars `SONAR
 | `import --json '[{"folderPath":"...","folderName":"..."}]'` | Import unmapped folders into the library |
 | `command <Name> [--args '{"seriesId":12}']` | Run a Sonarr command, e.g. `SeriesSearch`, `SeasonSearch`, `EpisodeSearch`, `RefreshSeries`, `RescanSeries`, `RssSync` |
 | `config show \| set \| path` | Inspect / write the CLI configuration |
+| `skill list \| install \| uninstall \| show` | Manage this skill's own installation for Claude Code, Cursor, Codex, Copilot, Gemini CLI, OpenCode. When you run it, always pass `--target <ids>` or `--all` (without them it would prompt, and exits 2 when there is no terminal) |
 
 Options that take JSON (`--json`, `--args`) accept inline JSON, `@path/to/file.json`, or `-` to read stdin.
 Shell tips:

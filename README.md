@@ -4,6 +4,8 @@ A production-grade [Model Context Protocol (MCP)](https://modelcontextprotocol.i
 
 Expose your Sonarr instance as MCP tools so Claude (or any MCP client) can search, add, monitor, and manage TV series, seasons, and episodes via natural language.
 
+The same operations are also available from a terminal with **`sonarr-cli`** (see [Command-line tool](#command-line-tool-sonarr-cli)), and a ready-made agent skill that drives the CLI lives in [`skills/sonarr-cli`](skills/sonarr-cli/SKILL.md) (install it for Claude Code, Cursor, Codex, Copilot, Gemini CLI or OpenCode with `sonarr-cli skill install`, see [Agent skill](#agent-skill)).
+
 ---
 
 ## Prerequisites
@@ -20,17 +22,31 @@ Expose your Sonarr instance as MCP tools so Claude (or any MCP client) can searc
 # Debug build
 dotnet build
 
-# Self-contained single binary for Linux x64
-dotnet publish -c Release -r linux-x64 --self-contained
+# Self-contained single binary of the MCP server (linux-x64 / linux-arm64 / win-x64 / osx-arm64)
+dotnet publish src/SonarrMcp -c Release -r linux-x64 --self-contained
 
-# Self-contained single binary for Windows x64
-dotnet publish -c Release -r win-x64 --self-contained
-
-# Self-contained single binary for macOS arm64 (Apple Silicon)
-dotnet publish -c Release -r osx-arm64 --self-contained
+# Self-contained single binary of the CLI
+dotnet publish src/SonarrCli -c Release -r linux-x64 --self-contained
 ```
 
-Output lands in `bin/Release/net10.0/<rid>/publish/`.
+Output lands in `src/<project>/bin/Release/net10.0/<rid>/publish/`.
+
+| Project | Output | What it is |
+|---|---|---|
+| `src/SonarrMcp.Core` | library | Sonarr client, models and the tool implementations shared by both executables |
+| `src/SonarrMcp` | `SonarrMcp` | MCP server (stdio) |
+| `src/SonarrCli` | `sonarr-cli` | Command-line tool |
+| `tests/SonarrMcp.Tests`, `tests/SonarrCli.Tests` | — | xUnit tests for the client/tools and for the CLI |
+
+Release builds (`v*` tags) publish, for each platform, a zip per binary (`SonarrMcp-<rid>.zip`, `sonarr-cli-<rid>.zip`) plus installers that let you choose the MCP server, the CLI, or both:
+
+| Platform | Installer | How to choose |
+|---|---|---|
+| Windows | `SonarrMcp-win-x64-setup.exe` | "Select Components" page: *MCP server and command-line tool*, *MCP server only*, *Command-line tool only*, or custom. Re-running setup with a component unticked removes it (your `appsettings.json` is kept). |
+| macOS | `SonarrMcp-osx-arm64.pkg` | "Customize" page: tick *SonarrMcp* and/or *sonarr-cli*. |
+| Linux | `SonarrMcp-<rid>.deb`, `sonarr-cli-<rid>.deb` | Two packages (`sonarrmcp`, `sonarr-cli`); install one or both, e.g. `sudo apt install ./SonarrMcp-linux-x64.deb ./sonarr-cli-linux-x64.deb`. |
+
+The release workflow can also be run by hand (Actions → Release → Run workflow, or `gh workflow run release.yml --ref main`): it builds every zip and installer as a workflow artifact without creating a release, so installers can be tested before tagging.
 
 ---
 
@@ -117,8 +133,100 @@ services:
 
 Build the publish artifact first:
 ```bash
-dotnet publish -c Release -r linux-x64 --self-contained -o publish/linux-x64
+dotnet publish src/SonarrMcp -c Release -r linux-x64 --self-contained -o publish/linux-x64
 ```
+
+---
+
+## Command-line tool (`sonarr-cli`)
+
+`sonarr-cli` runs exactly the same code as the MCP tools and prints the same JSON, so it works in scripts, cron jobs and for AI agents that prefer a shell over MCP.
+
+### Configure
+
+```bash
+sonarr-cli config set --url http://sonarr:8989 --api-key your-api-key-here
+sonarr-cli config show     # effective settings, API key masked
+sonarr-cli status          # connectivity check
+```
+
+Settings are resolved in this order (highest first):
+
+1. Global options `--url`, `--api-key`, `--timeout-ms` (accepted by every command)
+2. Environment variables `SONARR__URL`, `SONARR__APIKEY`, `SONARR__TIMEOUTMS` (same as the MCP server)
+3. The config file: `%APPDATA%\sonarr-cli\config.json` on Windows, `~/.config/sonarr-cli/config.json` on Linux/macOS, or the path in `SONARR_CLI_CONFIG` (`sonarr-cli config path` prints it). `config set` merges into the file and, on Linux/macOS, makes it readable by you only (`chmod 600`).
+
+`config show`, `config path` and `config set` work without a valid configuration; every other command checks it first and fails with an error envelope (exit `1`) if the URL or API key is missing.
+
+### Output and exit codes
+
+- **stdout** is always a single JSON document (compact; add `--pretty` to indent). **stderr** gets logs (`--verbose` for debug) and prompts.
+- Exit `0` = success, `1` = the operation failed (stdout holds `{"Error": "...", "Tool": "..."}`) or the configuration is invalid, `2` = invalid command-line usage (message on stderr, stdout empty), `130` = cancelled (Ctrl+C).
+- Batch commands exit `0` even when some items failed; check each item's `error`/`success`.
+- Options that take JSON (`--json`, `--args`) accept inline JSON, `@path/to/file.json`, or `-` for stdin. In PowerShell quote the file form: `'@file.json'`.
+
+### Commands
+
+| Command | MCP tool | Example |
+|---|---|---|
+| `status` | `sonarr_get_system_status` | `sonarr-cli status` |
+| `search <query> [-l N]` | `sonarr_search_series` | `sonarr-cli search "Breaking Bad" -l 3` |
+| `search-many <query>... [-l N]` / `--json` | `sonarr_multi_search_series` | `sonarr-cli search-many Lost Fargo "The Wire"` |
+| `library [-f all\|missing\|downloaded\|monitored\|unmonitored] [-s text]` | `sonarr_get_library` | `sonarr-cli library -f missing -s star` |
+| `series <seriesId>` | `sonarr_get_series_details` | `sonarr-cli series 12` |
+| `series-many <seriesId>...` / `--json` | `sonarr_multi_get_series_details` | `sonarr-cli series-many 12 34 56` |
+| `add <tvdbId>... [--quality-profile-id N] [--root-folder PATH] [--monitored true\|false] [--season-folder true\|false] [--search true\|false]` / `--json` | `sonarr_add_series` | `sonarr-cli add 81189 --search false` |
+| `update <seriesId> [--monitored true\|false] [--quality-profile-id N]` | `sonarr_update_series` | `sonarr-cli update 12 --monitored false` |
+| `update-many --json <json>` | `sonarr_update_series_batch` | `sonarr-cli update-many --json @updates.json` |
+| `delete <seriesId> [--delete-files] [--add-exclusion]` | `sonarr_delete_series` | `sonarr-cli delete 12` |
+| `seasons <seriesId>` | `sonarr_get_seasons` | `sonarr-cli seasons 12` |
+| `season-monitor <seriesId> --season N... --monitored true\|false` / `--json` | `sonarr_update_season_monitoring` | `sonarr-cli season-monitor 12 --season 1 --season 2 --monitored false` |
+| `episodes <seriesId> [--season N]` | `sonarr_get_episodes` | `sonarr-cli episodes 12 --season 3` |
+| `episode <episodeId>` | `sonarr_get_episode_details` | `sonarr-cli episode 1001` |
+| `monitor-episodes <episodeId>... --monitored true\|false` / `--json` | `sonarr_monitor_episodes` | `sonarr-cli monitor-episodes 1001 1002 --monitored false` |
+| `wanted-missing` | `sonarr_get_wanted_missing` | `sonarr-cli wanted-missing` |
+| `cutoff-unmet` | `sonarr_get_cutoff_unmet` | `sonarr-cli cutoff-unmet` |
+| `episode-files <seriesId> [--no-media-info]` | `sonarr_get_episode_files` | `sonarr-cli episode-files 12` |
+| `episode-files-many <seriesId>... [--summarize] [--no-media-info]` / `--json` | `sonarr_multi_get_episode_files` | `sonarr-cli episode-files-many 12 34 --summarize` |
+| `orphan-files [seriesId...]` / `--json` | `sonarr_get_orphan_episode_files` | `sonarr-cli orphan-files` |
+| `delete-episode-files <episodeFileId>... [--confirm] [--rescan-after]` / `--json` | `sonarr_delete_episode_file` | `sonarr-cli delete-episode-files 9141 9142` (dry run) |
+| `queue [--no-series]` | `sonarr_get_queue` | `sonarr-cli queue` |
+| `quality-profiles [--id N]` | `sonarr_get_quality_profiles` | `sonarr-cli quality-profiles` |
+| `create-quality-profile <name> --clone-from N [--upgrade-allowed true\|false] [--cutoff ID] [--confirm]` | `sonarr_create_quality_profile` | `sonarr-cli create-quality-profile "HD Anime" --clone-from 4` (dry run) |
+| `root-folders` | `sonarr_get_root_folders` | `sonarr-cli root-folders` |
+| `unmapped <rootFolderId>` | `sonarr_get_unmapped_folders` | `sonarr-cli unmapped 1` |
+| `delete-root-folder <rootFolderId> [--confirm]` | `sonarr_delete_root_folder` | `sonarr-cli delete-root-folder 3` (dry run) |
+| `import --json <json>` | `sonarr_import_series` | `sonarr-cli import --json @imports.json` |
+| `command <name> [--args <json>]` | `sonarr_command` | `sonarr-cli command SeriesSearch --args '{"seriesId":12}'` |
+| `config show \| set \| path` | — | `sonarr-cli config show` |
+| `skill install \| uninstall [-t ids] [--all]`, `skill list`, `skill show` | — | `sonarr-cli skill install -t claude,cursor` |
+
+`sonarr-cli --help` and `sonarr-cli <command> --help` describe every option. The parameter semantics (limits, defaults, dry runs, safety notes) are the same as the MCP tools documented below. Boolean options such as `--monitored` take an explicit `true`/`false`; leaving one out means "don't change it".
+
+> **Git Bash on Windows:** MSYS rewrites arguments that look like POSIX paths, such as `--root-folder /tv/Shows`, into Windows paths. Prefix the command with `MSYS_NO_PATHCONV=1`, or use PowerShell/cmd.
+
+### Agent skill
+
+[`skills/sonarr-cli/SKILL.md`](skills/sonarr-cli/SKILL.md) teaches an AI coding agent to manage your TV library through the CLI (workflows for adding shows, monitoring seasons and episodes, finding missing episodes, cleaning up duplicate files and importing folders, plus confirmation rules for destructive commands). The skill is embedded in the `sonarr-cli` binary, so whichever way you installed the CLI you can install the matching skill with:
+
+```bash
+sonarr-cli skill install
+```
+
+In a terminal it asks which tools to install it for (numbers separated by commas, `a` for all; pressing Enter picks the tools found on this machine). In scripts, or when an agent runs it, pass the choice instead: `--target claude,cursor` (repeatable, or `all`) or `--all`. Without either, and with no terminal to ask in, it exits with code 2.
+
+| `--target` | Tool | Skill is written to |
+|---|---|---|
+| `claude` | Claude Code | `~/.claude/skills/sonarr-cli/SKILL.md` |
+| `cursor` | Cursor | `~/.cursor/skills/sonarr-cli/SKILL.md` |
+| `codex` | Codex CLI (also read by Gemini CLI, GitHub Copilot and OpenCode) | `~/.agents/skills/sonarr-cli/SKILL.md` |
+| `copilot` | GitHub Copilot | `~/.copilot/skills/sonarr-cli/SKILL.md` |
+| `gemini` | Gemini CLI | `~/.gemini/skills/sonarr-cli/SKILL.md` |
+| `opencode` | OpenCode | `~/.config/opencode/skills/sonarr-cli/SKILL.md` (`$XDG_CONFIG_HOME` if set) |
+
+`~` is your user profile folder (`%USERPROFILE%` on Windows); set `SONARR_CLI_HOME` to use another base folder (then `XDG_CONFIG_HOME` is ignored, so everything stays under it). Some tools read more than one of these folders, so installing for several of them can make the skill appear twice in one tool; pick the ones you use.
+
+Other commands: `sonarr-cli skill list` (per tool: folder, whether the tool is detected, whether the skill is installed and up to date), `sonarr-cli skill uninstall` (same choices as install), `sonarr-cli skill show` (prints the embedded SKILL.md). After upgrading `sonarr-cli`, run `skill install` again to refresh the skill.
 
 ---
 
@@ -343,6 +451,7 @@ Returns all monitored episodes that have aired but have no downloaded file.
 
 - **Transport:** stdio — compatible with Claude Desktop, Claude Code, and any MCP-capable client
 - **Resilience:** Polly standard pipeline — 2 retries with exponential backoff, per-attempt timeout
-- **Logging:** all logs go to **stderr** (stdout is reserved for the MCP protocol)
+- **Projects:** the Sonarr client, models and every tool live in `SonarrMcp.Core`; the MCP server and `sonarr-cli` are thin hosts over the same tool classes, so their JSON output is identical
+- **Logging:** all logs go to **stderr** (stdout is reserved for the MCP protocol); this is set in code, so it holds whatever directory the client launches the server from
 - **Startup check:** on start, the server calls Sonarr's `/api/v3/system/status`; failure is logged as a warning but does not abort startup
 - **Season monitoring:** Sonarr has no dedicated per-season endpoint — `sonarr_update_season_monitoring` fetches the full series resource, mutates the matching entries in its `seasons[]` array, and PUTs the whole series back
