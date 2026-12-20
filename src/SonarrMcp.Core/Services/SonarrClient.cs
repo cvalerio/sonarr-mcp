@@ -438,7 +438,7 @@ public sealed class SonarrClient : ISonarrClient
     private string FormatHttpError(HttpStatusCode statusCode, string body, string path) =>
         statusCode switch
         {
-            HttpStatusCode.Unauthorized => "Authentication failed. Check SONARR_API_KEY.",
+            HttpStatusCode.Unauthorized => "Authentication failed. Check SONARR__APIKEY.",
             HttpStatusCode.NotFound => "Series/resource not found in Sonarr.",
             HttpStatusCode.Conflict => "Series already exists in library.",
             HttpStatusCode.UnprocessableEntity => $"Invalid request: {body}",
