@@ -13,6 +13,9 @@
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Publish output is just the binary: no XML doc files, neither ours nor SonarrMcp.Core's -->
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
 
   <ItemGroup>
