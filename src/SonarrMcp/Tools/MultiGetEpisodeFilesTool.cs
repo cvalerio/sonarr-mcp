@@ -147,6 +147,7 @@ public sealed class MultiGetEpisodeFilesTool(ISonarrClient sonarr)
             long totalBytes = 0;
             double totalDurationSeconds = 0;
             var usedNominal = false;
+            var usedMediaInfo = false;
 
             foreach (var file in seasonFiles)
             {
@@ -158,9 +159,10 @@ public sealed class MultiGetEpisodeFilesTool(ISonarrClient sonarr)
                 var quality = file.Quality?.Quality?.Name ?? "unknown";
                 qualities[quality] = qualities.GetValueOrDefault(quality) + 1;
 
-                if (file.MediaInfo?.RunTime is not null && TimeSpan.TryParse(file.MediaInfo.RunTime, out var duration))
+                if (RunTimeParser.TryParseSeconds(file.MediaInfo?.RunTime, out var duration))
                 {
-                    totalDurationSeconds += duration.TotalSeconds;
+                    totalDurationSeconds += duration;
+                    usedMediaInfo = true;
                 }
                 else
                 {
@@ -183,9 +185,23 @@ public sealed class MultiGetEpisodeFilesTool(ISonarrClient sonarr)
                 Codecs: codecs,
                 Qualities: qualities,
                 OrphanCount: orphanCount,
-                BitrateSource: usedNominal ? "nominal" : null));
+                BitrateSource: DescribeBitrateSource(usedMediaInfo, usedNominal)));
         }
 
         return seasons;
     }
+
+    /// <summary>
+    /// Says where the durations behind <c>avgBitrateMbps</c> came from, so a caller can tell a measured
+    /// average from one extrapolated off the series' nominal runtime. Always populated for a season with
+    /// files — an absent value used to be the signature of the mm:ss parsing bug.
+    /// </summary>
+    private static string? DescribeBitrateSource(bool usedMediaInfo, bool usedNominal) =>
+        (usedMediaInfo, usedNominal) switch
+        {
+            (true, true) => "mixed",
+            (true, false) => "mediainfo",
+            (false, true) => "nominal",
+            _ => null
+        };
 }

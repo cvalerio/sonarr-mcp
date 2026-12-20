@@ -12,6 +12,12 @@ public sealed class DeleteEpisodeFileTool(ISonarrClient sonarr)
 {
     private static readonly SemaphoreSlim _semaphore = new(10, 10);
 
+    /// <summary>Number of times a deleted file is re-read before giving up on confirming it is gone.</summary>
+    private const int VerifyAttempts = 6;
+
+    /// <summary>Delay between deletion-verification rounds.</summary>
+    private const int VerifyDelayMs = 400;
+
     /// <summary>
     /// Deletes one or more episode files from disk via Sonarr's bulk delete endpoint.
     /// IDs are resolved to their file metadata before deletion so the dry run and the
@@ -22,11 +28,14 @@ public sealed class DeleteEpisodeFileTool(ISonarrClient sonarr)
     [Description("Delete one or more episode files from disk. Destructive and irreversible: the files " +
                  "are removed from the filesystem, not just unlinked from Sonarr. Set confirm=true to " +
                  "actually delete; with confirm=false (default) the tool returns what it WOULD delete " +
-                 "without touching anything.")]
+                 "without touching anything. deletedIds/deletedBytes report only what Sonarr confirmed " +
+                 "gone on re-read, not what was requested.")]
     public async Task<string> DeleteEpisodeFileAsync(
         [Description("JSON array of Sonarr episode file IDs, e.g. [9141, 9142]. Max 200 per call.")] string episodeFileIdsJson,
         [Description("Must be true to perform the deletion. Default false = dry run.")] bool confirm = false,
-        [Description("If true, queue a RescanSeries command for every series touched by the deletion. Default true.")] bool rescanAfter = true,
+        [Description("If true, queue a RescanSeries command for every series touched by the deletion, once " +
+                     "every file is confirmed gone. Default false: rescanning too early makes Sonarr " +
+                     "re-import the files it is still finishing deleting.")] bool rescanAfter = false,
         CancellationToken cancellationToken = default)
     {
         List<int>? ids;
@@ -80,24 +89,89 @@ public sealed class DeleteEpisodeFileTool(ISonarrClient sonarr)
                 RescannedSeriesIds: null, Error: deleteResult.Error, Message: null));
         }
 
+        // A 2xx on the bulk delete only means Sonarr accepted the request. Re-read each file until it
+        // is really gone: that gives the byte total actually freed rather than the one intended, and it
+        // is what makes the rescan below safe to queue.
+        var (gone, stillPresent, unverified) = await VerifyDeletedAsync(resolved.Select(f => f.Id).ToList(), cancellationToken);
+        var deletedBytes = resolved.Where(f => gone.Contains(f.Id)).Sum(f => f.Size);
+        var unconfirmed = stillPresent.Count + unverified.Count;
+
         List<int>? rescanned = null;
+        string? message = null;
         if (rescanAfter)
         {
-            var seriesIds = resolved.Select(f => f.SeriesId).Distinct().ToList();
-            rescanned = await RescanSeriesAsync(seriesIds, cancellationToken);
+            if (unconfirmed == 0)
+            {
+                var seriesIds = resolved.Where(f => gone.Contains(f.Id)).Select(f => f.SeriesId).Distinct().ToList();
+                rescanned = await RescanSeriesAsync(seriesIds, cancellationToken);
+            }
+            else
+            {
+                message = $"Rescan skipped: {unconfirmed} file(s) were still present after the delete; " +
+                          "rescanning now risks re-importing them. Re-check, then rescan manually with sonarr_command.";
+            }
         }
 
         return ToolHelpers.ToJson(new DeleteEpisodeFileResult(
             DryRun: false,
             WouldDelete: null,
-            DeletedIds: resolved.Select(f => f.Id).ToList(),
+            DeletedIds: gone,
             NotFound: notFound,
             TotalBytes: null,
-            DeletedBytes: resolved.Sum(f => f.Size),
-            Failed: null,
+            DeletedBytes: deletedBytes,
+            Failed: stillPresent.Count > 0 ? stillPresent : null,
             RescannedSeriesIds: rescanned,
             Error: null,
-            Message: null));
+            Message: message,
+            Unverified: unverified.Count > 0 ? unverified : null));
+    }
+
+    /// <summary>
+    /// Polls Sonarr until every deleted file 404s, or the attempts run out. Returns the IDs confirmed
+    /// gone, those still present, and those Sonarr could not be asked about (transport/server errors,
+    /// which must not be mistaken for a successful deletion).
+    /// </summary>
+    private async Task<(List<int> Gone, List<int> StillPresent, List<int> Unverified)> VerifyDeletedAsync(
+        List<int> ids, CancellationToken cancellationToken)
+    {
+        var gone = new List<int>();
+        var pending = ids;
+        var errored = new HashSet<int>();
+
+        for (var attempt = 0; attempt < VerifyAttempts && pending.Count > 0; attempt++)
+        {
+            if (attempt > 0)
+                await Task.Delay(VerifyDelayMs, cancellationToken);
+
+            var checks = await Task.WhenAll(pending.Select(async id =>
+            {
+                await _semaphore.WaitAsync(cancellationToken);
+                try
+                {
+                    var result = await sonarr.EpisodeFileExistsAsync(id, cancellationToken);
+                    return (id, exists: result.Value, failed: !result.IsSuccess);
+                }
+                finally
+                {
+                    _semaphore.Release();
+                }
+            }));
+
+            var next = new List<int>();
+            foreach (var (id, exists, failed) in checks)
+            {
+                if (failed) { errored.Add(id); next.Add(id); }
+                else if (exists) { errored.Remove(id); next.Add(id); }
+                else { errored.Remove(id); gone.Add(id); }
+            }
+            pending = next;
+        }
+
+        // Report in the order the caller asked, not the order the rounds happened to confirm.
+        var confirmed = gone.ToHashSet();
+        return (ids.Where(confirmed.Contains).ToList(),
+                pending.Where(id => !errored.Contains(id)).ToList(),
+                pending.Where(errored.Contains).ToList());
     }
 
     private async Task<(List<SonarrEpisodeFile> Resolved, List<int> NotFound)> ResolveFilesAsync(

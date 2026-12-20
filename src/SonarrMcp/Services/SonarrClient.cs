@@ -143,6 +143,27 @@ public sealed class SonarrClient : ISonarrClient
         }
     }
 
+    /// <summary>
+    /// Returns whether an episode file record still exists: true on 200, false on 404. A transport or
+    /// server error is reported as a failed result rather than as "gone".
+    /// </summary>
+    public async Task<Result<bool>> EpisodeFileExistsAsync(int episodeFileId, CancellationToken ct = default)
+    {
+        var path = $"/api/v3/episodefile/{episodeFileId}";
+        try
+        {
+            using var response = await _http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound) return Result<bool>.Ok(false);
+            if (response.IsSuccessStatusCode) return Result<bool>.Ok(true);
+            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return Result<bool>.Fail(FormatHttpError(response.StatusCode, errorBody, path));
+        }
+        catch (Exception ex)
+        {
+            return HandleException<bool>(ex, path);
+        }
+    }
+
     // ── Queue ─────────────────────────────────────────────────────────────────
 
     /// <summary>Returns the current download queue.</summary>
@@ -154,6 +175,46 @@ public sealed class SonarrClient : ISonarrClient
     /// <summary>Returns all configured quality profiles.</summary>
     public Task<Result<List<SonarrQualityProfile>>> GetQualityProfilesAsync(CancellationToken ct = default)
         => GetAsync<List<SonarrQualityProfile>>("/api/v3/qualityprofile", ct);
+
+    /// <summary>Returns a single quality profile by its Sonarr ID.</summary>
+    public Task<Result<SonarrQualityProfile>> GetQualityProfileAsync(int profileId, CancellationToken ct = default)
+        => GetAsync<SonarrQualityProfile>($"/api/v3/qualityprofile/{profileId}", ct);
+
+    /// <summary>Returns a single quality profile as raw JSON, preserving every field for a clone-then-POST.</summary>
+    public async Task<Result<JsonElement>> GetQualityProfileRawAsync(int profileId, CancellationToken ct = default)
+    {
+        var path = $"/api/v3/qualityprofile/{profileId}";
+        try
+        {
+            var response = await _http.GetAsync(path, ct).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return Result<JsonElement>.Fail(FormatHttpError(response.StatusCode, body, path));
+
+            using var doc = JsonDocument.Parse(body);
+            return Result<JsonElement>.Ok(doc.RootElement.Clone());
+        }
+        catch (Exception ex)
+        {
+            return HandleException<JsonElement>(ex, path);
+        }
+    }
+
+    /// <summary>Creates a quality profile from a complete profile body (an existing profile's JSON minus its id).</summary>
+    public async Task<Result<SonarrQualityProfile>> CreateQualityProfileAsync(JsonObject body, CancellationToken ct = default)
+    {
+        const string path = "/api/v3/qualityprofile";
+        try
+        {
+            using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            var response = await _http.PostAsync(path, content, ct).ConfigureAwait(false);
+            return await ParseResponseAsync<SonarrQualityProfile>(response, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            return HandleException<SonarrQualityProfile>(ex, path);
+        }
+    }
 
     /// <summary>Returns all configured root folders.</summary>
     public Task<Result<List<SonarrRootFolder>>> GetRootFoldersAsync(CancellationToken ct = default)

@@ -256,13 +256,35 @@ When it can be determined from the orphan's filename (`SxxEyy`), the response al
 ---
 
 ### `sonarr_delete_episode_file`
-Delete one or more episode files from disk. **Destructive and irreversible.** Defaults to a dry run (`confirm=false`) that resolves and reports what would be deleted; call again with `confirm=true` to actually delete. Rescans touched series afterward by default.
+Delete one or more episode files from disk. **Destructive and irreversible.** Defaults to a dry run (`confirm=false`) that resolves and reports what would be deleted; call again with `confirm=true` to actually delete. After the delete each file is re-read until Sonarr reports it gone: `deletedIds`/`deletedBytes` count only confirmed deletions, files still present land in `failed`, and files Sonarr could not be asked about land in `unverified`.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `episodeFileIdsJson` | string | required | JSON array of episode file IDs (max 200) |
 | `confirm` | bool | `false` | Must be `true` to actually delete |
-| `rescanAfter` | bool | `true` | Queue `RescanSeries` for each touched series |
+| `rescanAfter` | bool | `false` | Queue `RescanSeries` for each touched series, only once every file is confirmed gone (rescanning earlier can re-import files Sonarr is still deleting) |
+
+---
+
+### `sonarr_get_quality_profiles`
+List quality profiles in a compact form: allowed qualities in profile order (groups expanded), the cutoff resolved to `{id, name}`, the custom formats with a non-zero score, and `seriesCount` (how many series use each profile).
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `profileId` | int | — | Optional profile ID; omit to list every profile |
+
+---
+
+### `sonarr_create_quality_profile`
+Create a quality profile by cloning an existing one. The allowed-quality list is copied verbatim from `cloneFromId`; only the name, `upgradeAllowed` and (optionally) the cutoff differ. Defaults to a dry run. Name clashes, an unknown source profile, and a cutoff that is not a top-level allowed quality or group are rejected before anything is sent. There is deliberately no tool to update or delete a profile.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `name` | string | required | Name of the new profile (must be unique, case-insensitive) |
+| `cloneFromId` | int | required | Profile to clone the quality list from |
+| `upgradeAllowed` | bool | `true` | Whether Sonarr may upgrade files up to the cutoff |
+| `cutoffQualityId` | int | source cutoff | ID of an allowed quality or quality group in the cloned profile |
+| `confirm` | bool | `false` | Must be `true` to actually create it |
 
 ---
 

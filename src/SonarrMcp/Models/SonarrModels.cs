@@ -124,10 +124,39 @@ public sealed record SonarrLookupResult(
 
 // ── Quality profile ──────────────────────────────────────────────────────────
 
-/// <summary>A Sonarr quality profile.</summary>
+/// <summary>
+/// A Sonarr quality profile. Everything past <c>Name</c> is optional so the endpoints that only need
+/// {id, name} (e.g. the profile list shown by sonarr_add_series) keep working unchanged.
+/// </summary>
 public sealed record SonarrQualityProfile(
     [property: JsonPropertyName("id")] int Id,
-    [property: JsonPropertyName("name")] string Name);
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("upgradeAllowed")] bool UpgradeAllowed = false,
+    [property: JsonPropertyName("cutoff")] int Cutoff = 0,
+    [property: JsonPropertyName("items")] List<SonarrQualityProfileItem>? Items = null,
+    [property: JsonPropertyName("minFormatScore")] int MinFormatScore = 0,
+    [property: JsonPropertyName("cutoffFormatScore")] int CutoffFormatScore = 0,
+    [property: JsonPropertyName("minUpgradeFormatScore")] int MinUpgradeFormatScore = 0,
+    [property: JsonPropertyName("formatItems")] List<SonarrQualityProfileFormatItem>? FormatItems = null);
+
+/// <summary>
+/// One entry in a quality profile's <c>items</c> array: either a single quality (<c>Id</c> 0,
+/// <c>Quality</c> set) or a named group (<c>Id</c> greater than zero, <c>Items</c> holding the
+/// grouped qualities). A profile's <c>cutoff</c> may point at either kind.
+/// </summary>
+public sealed record SonarrQualityProfileItem(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("quality")] SonarrQualityInfo? Quality,
+    [property: JsonPropertyName("items")] List<SonarrQualityProfileItem>? Items,
+    [property: JsonPropertyName("allowed")] bool Allowed);
+
+/// <summary>One entry in a quality profile's <c>formatItems</c> array — a custom format and its score in that profile.</summary>
+public sealed record SonarrQualityProfileFormatItem(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("format")] int Format,
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("score")] int Score);
 
 // ── Root folder ──────────────────────────────────────────────────────────────
 
@@ -329,6 +358,51 @@ public sealed record MultiGetDetailsResult(
     [property: JsonPropertyName("result")] SonarrSeries? Result,
     [property: JsonPropertyName("error")] string? Error);
 
+// ── Quality profile DTOs ─────────────────────────────────────────────────────
+
+/// <summary>An {id, name} reference to a quality — or to a quality group, which a cutoff may also point at.</summary>
+public sealed record QualityRef(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("name")] string? Name);
+
+/// <summary>A custom format and the score it carries inside a profile.</summary>
+public sealed record CustomFormatScore(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("score")] int Score);
+
+/// <summary>
+/// Compact quality profile shape returned to MCP clients. Sonarr's own resource lists every known
+/// quality (allowed or not) with its nested groups plus one row per custom format, which is far too
+/// verbose to be useful — this keeps only what a caller acts on.
+/// </summary>
+public sealed record QualityProfileInfo(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("upgradeAllowed")] bool UpgradeAllowed,
+    [property: JsonPropertyName("cutoff"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] QualityRef? Cutoff,
+    [property: JsonPropertyName("allowedQualities")] List<QualityRef> AllowedQualities,
+    [property: JsonPropertyName("minFormatScore")] int MinFormatScore,
+    [property: JsonPropertyName("cutoffFormatScore")] int CutoffFormatScore,
+    [property: JsonPropertyName("minUpgradeFormatScore")] int MinUpgradeFormatScore,
+    [property: JsonPropertyName("customFormatsWithScore")] List<CustomFormatScore> CustomFormatsWithScore,
+    [property: JsonPropertyName("seriesCount"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? SeriesCount);
+
+/// <summary>What sonarr_create_quality_profile would create, reported on a dry run.</summary>
+public sealed record CreateQualityProfilePlan(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("clonedFrom")] QualityRef ClonedFrom,
+    [property: JsonPropertyName("upgradeAllowed")] bool UpgradeAllowed,
+    [property: JsonPropertyName("cutoff"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] QualityRef? Cutoff,
+    [property: JsonPropertyName("allowedQualities")] List<string> AllowedQualities);
+
+/// <summary>Result of a sonarr_create_quality_profile call, dry run or actual creation.</summary>
+public sealed record CreateQualityProfileResult(
+    [property: JsonPropertyName("dryRun")] bool DryRun,
+    [property: JsonPropertyName("wouldCreate")] CreateQualityProfilePlan? WouldCreate,
+    [property: JsonPropertyName("created")] QualityProfileInfo? Created,
+    [property: JsonPropertyName("message")] string? Message);
+
 // ── Root folder / library import DTOs ────────────────────────────────────────
 
 /// <summary>Flattened root folder summary returned to MCP clients.</summary>
@@ -497,7 +571,12 @@ public sealed record EpisodeFileDeleteInfo(
     [property: JsonPropertyName("size")] long Size,
     [property: JsonPropertyName("quality")] string? Quality);
 
-/// <summary>Result of a sonarr_delete_episode_file call, dry run or actual deletion.</summary>
+/// <summary>
+/// Result of a sonarr_delete_episode_file call, dry run or actual deletion. After a real deletion
+/// <c>DeletedIds</c>/<c>DeletedBytes</c> count only the files Sonarr confirmed gone on re-read;
+/// anything still present lands in <c>Failed</c>, anything Sonarr could not be asked about in
+/// <c>Unverified</c>.
+/// </summary>
 public sealed record DeleteEpisodeFileResult(
     [property: JsonPropertyName("dryRun")] bool DryRun,
     [property: JsonPropertyName("wouldDelete")] List<EpisodeFileDeleteInfo>? WouldDelete,
@@ -508,7 +587,8 @@ public sealed record DeleteEpisodeFileResult(
     [property: JsonPropertyName("failed")] List<int>? Failed,
     [property: JsonPropertyName("rescannedSeriesIds")] List<int>? RescannedSeriesIds,
     [property: JsonPropertyName("error")] string? Error,
-    [property: JsonPropertyName("message")] string? Message);
+    [property: JsonPropertyName("message")] string? Message,
+    [property: JsonPropertyName("unverified")] List<int>? Unverified = null);
 
 // ── Orphan episode file detection ────────────────────────────────────────────
 

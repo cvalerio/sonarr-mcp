@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SonarrMcp.Models;
 
 namespace SonarrMcp.Services;
@@ -61,6 +62,13 @@ public interface ISonarrClient
     /// <summary>Deletes one or more episode files from disk via DELETE /episodefile/bulk.</summary>
     Task<Result<bool>> DeleteEpisodeFilesAsync(IEnumerable<int> episodeFileIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// Returns whether an episode file record still exists: true on 200, false on 404. Used to confirm a
+    /// deletion actually landed before acting on it — unlike <see cref="GetEpisodeFileAsync"/>, a transport
+    /// or server error is reported as a failed result rather than being indistinguishable from "gone".
+    /// </summary>
+    Task<Result<bool>> EpisodeFileExistsAsync(int episodeFileId, CancellationToken ct = default);
+
     // ── Queue ─────────────────────────────────────────────────────────────────
 
     /// <summary>Returns the current download queue.</summary>
@@ -70,6 +78,19 @@ public interface ISonarrClient
 
     /// <summary>Returns all configured quality profiles.</summary>
     Task<Result<List<SonarrQualityProfile>>> GetQualityProfilesAsync(CancellationToken ct = default);
+
+    /// <summary>Returns a single quality profile by its Sonarr ID.</summary>
+    Task<Result<SonarrQualityProfile>> GetQualityProfileAsync(int profileId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Returns a single quality profile as raw JSON. Used when cloning a profile: the nested
+    /// <c>items</c> array must be round-tripped verbatim, since a hand-rebuilt one is accepted by
+    /// Sonarr but produces a profile that behaves unpredictably.
+    /// </summary>
+    Task<Result<JsonElement>> GetQualityProfileRawAsync(int profileId, CancellationToken ct = default);
+
+    /// <summary>Creates a quality profile from a complete profile body (an existing profile's JSON minus its id).</summary>
+    Task<Result<SonarrQualityProfile>> CreateQualityProfileAsync(JsonObject body, CancellationToken ct = default);
 
     /// <summary>Returns all configured root folders.</summary>
     Task<Result<List<SonarrRootFolder>>> GetRootFoldersAsync(CancellationToken ct = default);
