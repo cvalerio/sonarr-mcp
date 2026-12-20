@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+echo ""
+echo "sonarr-cli has been installed to /usr/local/bin/sonarr-cli"
+echo ""
+echo "Configure your Sonarr connection with:"
+echo ""
+echo "  sonarr-cli config set --url http://your-sonarr:8989 --api-key your-api-key"
+echo ""
+echo "or via the environment variables SONARR__URL and SONARR__APIKEY."
+echo ""
+echo "To let Claude Code, Cursor or another AI agent use it, install its skill"
+echo "(as your user, not root):"
+echo ""
+echo "  sonarr-cli skill install"
+echo ""

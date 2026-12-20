@@ -1,5 +1,6 @@
 #define AppName "SonarrMcp"
 #define AppExe "SonarrMcp.exe"
+#define CliExe "sonarr-cli.exe"
 #define AppURL "https://github.com/cvalerio/sonarr-mcp"
 
 [Setup]
@@ -19,22 +20,38 @@ SolidCompression=yes
 PrivilegesRequired=lowest
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#AppName}
-UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayIcon={uninstallexe}
+
+[Types]
+Name: "full"; Description: "MCP server and command-line tool"
+Name: "mcp"; Description: "MCP server only"
+Name: "cli"; Description: "Command-line tool (sonarr-cli) only"
+Name: "custom"; Description: "Custom installation"; Flags: iscustom
+
+[Components]
+Name: "mcp"; Description: "SonarrMcp - MCP server for Claude and other MCP clients"; Types: full mcp
+Name: "cli"; Description: "sonarr-cli - command-line tool for the same Sonarr operations"; Types: full cli
 
 [Files]
-; Main binary
-Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+; MCP server binary
+Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion; Components: mcp
 
-; Config file — only placed on first install, never overwritten on upgrade
-Source: "{#SourceDir}\appsettings.json"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
+; MCP server config — only placed on first install, never overwritten on upgrade
+Source: "{#SourceDir}\appsettings.json"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist; Components: mcp
+
+; Command-line tool
+Source: "{#CliSourceDir}\{#CliExe}"; DestDir: "{app}"; Flags: ignoreversion; Components: cli
+
+[InstallDelete]
+; Re-running setup with a component deselected removes that component's binary
+; (appsettings.json is user config and is kept)
+Type: files; Name: "{app}\{#AppExe}"; Components: not mcp
+Type: files; Name: "{app}\{#CliExe}"; Components: not cli
 
 [Registry]
 ; Add install dir to user PATH
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; \
   ValueData: "{olddata};{app}"; Check: PathEntryMissing('{app}')
-
-[Messages]
-FinishedLabel=Setup has installed [name] and added it to your PATH.%n%nOpen a new terminal and configure your Sonarr connection in:%n%n    {app}\appsettings.json%n%nor via environment variables SONARR__URL and SONARR__APIKEY.
 
 [Code]
 
@@ -78,6 +95,50 @@ begin
   { Remove any trailing semicolons }
   while (Length(Result) > 0) and (Result[Length(Result)] = ';') do
     Delete(Result, Length(Result), 1);
+end;
+
+{ Refuse to continue from the components page with nothing selected }
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectComponents) and
+     not WizardIsComponentSelected('mcp') and
+     not WizardIsComponentSelected('cli') then
+  begin
+    MsgBox('Select at least one component to install.', mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
+{ Finished page text depends on which components were installed }
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Msg: string;
+begin
+  if CurPageID <> wpFinished then
+    Exit;
+
+  if WizardIsComponentSelected('mcp') and WizardIsComponentSelected('cli') then
+    Msg := 'Setup has installed SonarrMcp and sonarr-cli and added them to your PATH.'
+  else if WizardIsComponentSelected('mcp') then
+    Msg := 'Setup has installed SonarrMcp and added it to your PATH.'
+  else
+    Msg := 'Setup has installed sonarr-cli and added it to your PATH.';
+
+  Msg := Msg + #13#10#13#10 + 'Open a new terminal before using it.';
+
+  if WizardIsComponentSelected('mcp') then
+    Msg := Msg + #13#10#13#10 + 'Configure the MCP server''s Sonarr connection in:' + #13#10#13#10 +
+      '    ' + ExpandConstant('{app}') + '\appsettings.json' + #13#10#13#10 +
+      'or via the environment variables SONARR__URL and SONARR__APIKEY.';
+
+  if WizardIsComponentSelected('cli') then
+    Msg := Msg + #13#10#13#10 + 'Configure sonarr-cli with:' + #13#10#13#10 +
+      '    sonarr-cli config set --url http://your-sonarr:8989 --api-key your-api-key' + #13#10#13#10 +
+      'To let Claude Code, Cursor or another AI agent use it, run:' + #13#10#13#10 +
+      '    sonarr-cli skill install';
+
+  WizardForm.FinishedLabel.Caption := Msg;
 end;
 
 { Remove install dir from user PATH when uninstalling }

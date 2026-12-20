@@ -1,0 +1,13 @@
+Package: sonarr-cli
+Version: VERSION
+Architecture: ARCH
+Maintainer: cvalerio
+Description: Command-line tool for Sonarr
+ sonarr-cli manages a Sonarr v3 TV series library from a terminal: search,
+ add, update and delete series, monitor seasons and episodes, inspect and
+ clean up episode files, import folders, check the download queue. Every
+ command prints one JSON document. The sonarrmcp package provides the same
+ operations as an MCP server.
+Homepage: https://github.com/cvalerio/sonarr-mcp
+Section: utils
+Priority: optional
