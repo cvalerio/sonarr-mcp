@@ -11,6 +11,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SonarrMcp.Tests", "tests\SonarrMcp.Tests\SonarrMcp.Tests.csproj", "{F0D0506D-BA53-4ED1-AE40-970FD32DB7F1}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SonarrMcp.Core", "src\SonarrMcp.Core\SonarrMcp.Core.csproj", "{BEC2960D-6AFF-4341-BC32-29AA18974CEF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -45,6 +47,18 @@ Global
 		{F0D0506D-BA53-4ED1-AE40-970FD32DB7F1}.Release|x64.Build.0 = Release|Any CPU
 		{F0D0506D-BA53-4ED1-AE40-970FD32DB7F1}.Release|x86.ActiveCfg = Release|Any CPU
 		{F0D0506D-BA53-4ED1-AE40-970FD32DB7F1}.Release|x86.Build.0 = Release|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Debug|x64.Build.0 = Debug|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Debug|x86.Build.0 = Debug|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Release|x64.ActiveCfg = Release|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Release|x64.Build.0 = Release|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Release|x86.ActiveCfg = Release|Any CPU
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -52,5 +66,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{DBFEC6C8-E065-4FE3-BA1C-EAD8B33B03CE} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{F0D0506D-BA53-4ED1-AE40-970FD32DB7F1} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{BEC2960D-6AFF-4341-BC32-29AA18974CEF} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

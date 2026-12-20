@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\SonarrMcp\SonarrMcp.csproj" />
+    <ProjectReference Include="..\..\src\SonarrMcp.Core\SonarrMcp.Core.csproj" />
   </ItemGroup>
 
 </Project>
